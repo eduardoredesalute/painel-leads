@@ -242,6 +242,14 @@ function upload() {
     ${UP.res ? '' : `<button type="button" class="btn yellow" id="up-ok" ${!UP.dados || !CFG || UP.enviando ? 'disabled' : ''}>${UP.enviando ? 'Lançando…' : 'Lançar pacientes'}</button>`}</div>
     <input id="up-file" type="file" accept=".xlsx,.xls,.csv" hidden></div>`;
 }
+// cabeçalhos aceitos (sem acento, ponto, espaço ou sinais) → nome padrão usado no painel
+const chaveCab = c => String(c ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const CAB_ALIAS = {
+  CODAGE: 'CÓD.AGE', CODAGEND: 'CÓD.AGE', CODAGENDAMENTO: 'CÓD.AGE',
+  DATAHORARIO: 'DATA + HORÁRIO', DATAHORA: 'DATA + HORÁRIO', DTHRAGE: 'DATA + HORÁRIO', DTHRAGEND: 'DATA + HORÁRIO', DTHRAGENDAMENTO: 'DATA + HORÁRIO', DATAHRAGE: 'DATA + HORÁRIO', DTHORAAGE: 'DATA + HORÁRIO',
+  UNID: 'UNID', UNIDADE: 'UNID', GRUPOCONV: 'GRUPOCONV.', GRUPOCONVENIO: 'GRUPOCONV.', CONVENIO: 'CONVÊNIO', MEDICO: 'MÉDICO',
+  ESPECIALIDADE: 'ESPECIALIDADE', STATUS: 'STATUS', STATUSAGE: 'STATUS', STATUSAGENDA: 'STATUS', PACIENTE: 'PACIENTE', CELULAR: 'CELULAR', PLANO: 'PLANO'
+};
 function lerArquivo(f) {
   UP = {aberto: true, nome: f.name, file: f, dados: null, linhas: 0, novos: null, enviando: false, msg: 'Lendo ' + f.name + '…', res: null}; render();
   const rd = new FileReader(), csv = /\.csv$/i.test(f.name);
@@ -250,6 +258,7 @@ function lerArquivo(f) {
       if (!window.XLSX) throw new Error('o leitor de planilhas não carregou; recarregue a página');
       const wb = csv ? XLSX.read(ev.target.result, {type: 'string', raw: true}) : XLSX.read(new Uint8Array(ev.target.result), {type: 'array'});
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ''});
+      rows.slice(0, 30).forEach(r => r.forEach((c, j) => { const k = CAB_ALIAS[chaveCab(c)]; if (k) r[j] = k; }));   // nomes de coluna variam entre relatórios
       const h = rows.findIndex(r => r.some(c => N(c) === 'CÓD.AGE'));
       if (h < 0) throw new Error('não achei a coluna "Cód.Age"; confira se é a listagem de agendamentos do sistema');
       const cd = rows[h].findIndex(c => N(c) === 'DATA + HORÁRIO');
