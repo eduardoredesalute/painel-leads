@@ -147,7 +147,7 @@ const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 async function carregarDia(silencioso) {
   const u = ST.unidade, d = diaAtual(); if (!u) return;
   const chave = u + '|' + d + '|' + ADMIN;
-  if (!silencioso || DIA.chave !== chave) DIA = {chave, linhas: [], carregado: false};
+  if (!silencioso || DIA.chave !== chave) { if (DIA.chave !== chave) { ST.fMed = ''; ST.fEsp = ''; } DIA = {chave, linhas: [], carregado: false}; }
   const cols = 'id,cod_age,hora,paciente,grupo,convenio,medico,especialidade,quem_abordou,status_venda,realizacao_futura,observacao,concluido_em';
   const q = ADMIN ? sb.from('leads_vw').select(cols).eq('conta', true) : sb.from('leads_paciente').select(cols);
   const {data, error} = await q.eq('unidade_cod', u).eq('data', d).order('hora');
@@ -199,8 +199,13 @@ function dia() {
     ${ADMIN ? upload() : ''}${podeEditar() ? '' : `<p class="aviso-ro">Você está vendo <b>${ehHoje + br(d)}</b> só para consulta. O status de venda só pode ser preenchido no dia de hoje.</p>`}`;
   if (!DIA.carregado || DIA.chave !== u + '|' + d + '|' + ADMIN) { if (DIA.chave !== u + '|' + d + '|' + ADMIN) carregarDia(); return topo + aguarde; }
   const q = fold(ST.busca.trim());
-  const L = DIA.linhas.filter(l => !q || q.split(/\s+/).every(t => fold([l.pac, l.med, l.esp, l.cod].join(' ')).includes(t)));
-  const ord = (a, b) => a.med.localeCompare(b.med, 'pt-BR') || a.esp.localeCompare(b.esp, 'pt-BR') || a.hora.localeCompare(b.hora);
+  const fm = ST.fMed || '', fe = ST.fEsp || '';
+  const L = DIA.linhas.filter(l => (!fm || l.med === fm) && (!fe || l.esp === fe) && (!q || q.split(/\s+/).every(t => fold([l.pac, l.med, l.esp, l.cod].join(' ')).includes(t))));
+  const ord = (a, b) => a.hora.localeCompare(b.hora) || a.pac.localeCompare(b.pac, 'pt-BR');   // sempre por horário
+  const opc = (campo, atual) => { const base = DIA.linhas.filter(l => campo === 'med' ? (!fe || l.esp === fe) : (!fm || l.med === fm));
+    const vs = [...new Set(base.map(l => l[campo]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')); if (atual && !vs.includes(atual)) vs.unshift(atual);
+    return '<option value="">Todos</option>' + vs.map(v => `<option${v === atual ? ' selected' : ''}>${esc(v)}</option>`).join(''); };
+  const thF = (rot, id, campo, atual) => `<th class="thf${atual ? ' on' : ''}"><label for="${id}">${rot}</label><select id="${id}" aria-label="Filtrar ${rot.toLowerCase()}">${opc(campo, atual)}</select></th>`;
   const pend = L.filter(l => !desceu(l)).sort(ord), feitos = L.filter(desceu).sort(ord);
   const c = novo(); DIA.linhas.forEach(l => soma(c, l));
   const tiles = [['Pacientes', nf(c.total), 'da listagem do dia', ''], ['Pendentes', nf(DIA.linhas.filter(l => !desceu(l)).length), 'faltam abordar ou classificar', 'pend'],
@@ -209,9 +214,9 @@ function dia() {
     .map(([k, v, s, cl]) => `<div class="tile ${cl}"><span class="k">${k}</span><span class="v">${v}</span><span class="s">${s}</span></div>`).join('');
   const faixa = (t, n, cls) => `<tr class="faixa ${cls}"><td colspan="10">${t} <b>${n}</b></td></tr>`;
   return `${topo}<section class="tiles" aria-label="Resumo do dia">${tiles}</section>
-  <section class="panel"><div class="scroll" id="tabela-dia"><table><thead><tr><th>Hora</th><th>Paciente</th><th>Médico</th><th>Especialidade</th><th>Grupo conv.</th>
+  <section class="panel"><div class="scroll" id="tabela-dia"><table><thead><tr><th>Hora</th><th>Paciente</th>${thF('Médico', 'f-med', 'med', fm)}${thF('Especialidade', 'f-esp', 'esp', fe)}<th>Grupo conv.</th>
     <th class="ctrl">Quem abordou?</th><th class="ctrl">Status de venda</th><th class="ctrl">Realização futura</th><th class="ctrl">Observação</th><th>Bloco</th></tr></thead>
-  <tbody>${faixa('Pendentes', pend.length, 'f-pend')}${pend.length ? pend.map(linhaDia).join('') : `<tr><td colspan="10" class="vazio">${DIA.linhas.length ? (q ? 'Nenhum pendente com essa busca.' : 'Nenhum paciente pendente. Bom trabalho!') : 'Ainda não há pacientes deste dia para esta unidade.'}</td></tr>`}
+  <tbody>${faixa('Pendentes', pend.length, 'f-pend')}${pend.length ? pend.map(linhaDia).join('') : `<tr><td colspan="10" class="vazio">${DIA.linhas.length ? (q || fm || fe ? 'Nenhum pendente com esse filtro.' : 'Nenhum paciente pendente. Bom trabalho!') : 'Ainda não há pacientes deste dia para esta unidade.'}</td></tr>`}
   ${faixa('Já abordados', feitos.length, 'f-feito')}${feitos.map(linhaDia).join('')}</tbody></table></div>
   <p class="note">Tudo é salvo na hora. Preencha <b>Quem abordou?</b> e <b>Status de venda</b>: 1 minuto depois o paciente desce para Já abordados. Se apagar um dos dois, ele volta para Pendentes.${ADMIN ? '' : ' Use ‹ › para ver outros dias; só o dia de hoje pode ser preenchido.'}</p></section>`;
 }
@@ -580,6 +585,7 @@ app.addEventListener('change', e => {
   if (el.id === 'up-file') { if (el.files[0]) lerArquivo(el.files[0]); return; }
   if (el.dataset.id) { if (!podeEditar()) return; const l = DIA.linhas.find(x => x.id === +el.dataset.id); if (!l) return; l[el.dataset.f] = el.value; salvar(l); if (el.tagName === 'SELECT') render(); return; }
   if (el.id === 'f-unid-dia') { ST.unidade = el.value; try { localStorage.setItem('leads-unidade', el.value); } catch (x) {} DIA.chave = null; render(); return; }
+  if (el.id === 'f-med' || el.id === 'f-esp') { ST[el.id === 'f-med' ? 'fMed' : 'fEsp'] = el.value; render(); return; }
   if (el.id === 'f-data') { if (el.value) { ST.dataDia = el.value; DIA.chave = null; render(); } return; }
   if (el.id === 'f-unid') { ST.unid = el.value; render(); return; }
   if (el.id === 'f-esp') { ST.esp = el.value; render(); return; }
