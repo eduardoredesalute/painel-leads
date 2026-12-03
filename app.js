@@ -140,7 +140,10 @@ let DIA = {chave: null, linhas: [], carregado: false};
 const salvando = {};
 const completo = l => !!(String(l.quem || '').trim() && l.status);
 const desceu = l => completo(l) && l.concl != null && (Date.now() - l.concl >= ESPERA);
-const diaAtual = () => ADMIN ? ST.dataDia : hojeSP();
+const diaAtual = () => ST.dataDia;                     // abre sempre em hoje; dá para navegar pelos dias
+const podeEditar = () => ADMIN || diaAtual() === hojeSP();   // recepção só classifica o dia de hoje
+const somaDias = (iso, n) => { const d = fromISO(iso); d.setDate(d.getDate() + n); return toISO(d); };
+const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 async function carregarDia(silencioso) {
   const u = ST.unidade, d = diaAtual(); if (!u) return;
   const chave = u + '|' + d + '|' + ADMIN;
@@ -172,6 +175,9 @@ function linhaDia(l) {
   const M = mesesFuturos(); if (l.futura && !M.includes(l.futura)) M.push(l.futura);
   const meses = '<option value=""></option>' + M.map(m => `<option${m === l.futura ? ' selected' : ''}>${m}</option>`).join('');
   const sv = salvando[l.id] ? ' saving' : '';
+  if (!podeEditar()) return `<tr class="${CLS[b] || ''}"><td>${esc(l.hora)}</td><td class="pac">${esc(l.pac)}</td><td>${esc(l.med)}</td><td>${esc(l.esp)}</td><td>${esc(l.grupo)}</td>
+  <td>${esc(l.quem)}</td><td style="white-space:normal">${esc(l.status)}</td><td>${esc(l.futura)}</td><td style="white-space:normal">${esc(l.obs)}</td>
+  <td>${b ? `<span class="chip ${b === 'CONVERSÃO' ? 'c-ok' : b === 'PERDA REAL' ? 'c-bad' : b === 'EM ABERTO' ? 'c-warn' : 'c-gray'}">${esc(b)}</span>` : ''}</td></tr>`;
   return `<tr class="${CLS[b] || ''}"><td>${esc(l.hora)}</td><td class="pac">${esc(l.pac)}</td><td>${esc(l.med)}</td><td>${esc(l.esp)}</td><td>${esc(l.grupo)}</td>
   <td class="ctrl${sv}"><input class="r-in" data-id="${l.id}" data-f="quem" value="${esc(l.quem)}" aria-label="Quem abordou ${esc(l.pac)}"></td>
   <td class="ctrl${sv}"><select class="r-sel" data-id="${l.id}" data-f="status" aria-label="Status de venda de ${esc(l.pac)}">${opts}</select>${falta != null ? `<span class="move" data-move="${l.id}">desce em ${falta}s</span>` : ''}</td>
@@ -183,12 +189,14 @@ function dia() {
   if (!ST.unidade || !UNIDS.some(u => u.cod === ST.unidade)) return escolhaUnidade();
   const u = ST.unidade, d = diaAtual();
   const seletor = `<label for="f-unid-dia" style="display:flex;gap:8px;align-items:center;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Unidade<select id="f-unid-dia">${UNIDS.map(x => `<option value="${esc(x.cod)}"${x.cod === u ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>`;
-  const topo = `<div class="unid-bar"><h1>${esc(nomeU(u))}<span>${ADMIN ? br(d) : 'hoje, ' + br(d)}</span></h1>
-    ${ADMIN ? seletor + `<label for="f-data" style="display:flex;gap:8px;align-items:center;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Dia<input type="date" id="f-data" value="${d}"></label>` : `<button type="button" class="btn" id="btn-trocar">Trocar unidade</button>`}
+  const hj = d === hojeSP(), ehHoje = hj ? 'hoje, ' : SEMANA[fromISO(d).getDay()] + ', ';
+  const nav = `<div class="dnav" role="group" aria-label="Dia"><button type="button" class="btn" id="d-ant" aria-label="Dia anterior">‹</button><input type="date" id="f-data" value="${d}" aria-label="Escolher o dia"><button type="button" class="btn" id="d-prox" aria-label="Próximo dia">›</button>${hj ? '' : '<button type="button" class="btn yellow" id="d-hoje">Voltar para hoje</button>'}</div>`;
+  const topo = `<div class="unid-bar"><h1>${esc(nomeU(u))}<span>${ehHoje + br(d)}</span></h1>
+    ${ADMIN ? seletor : `<button type="button" class="btn" id="btn-trocar">Trocar unidade</button>`}${nav}
     <label for="f-busca" style="display:flex;gap:8px;align-items:center;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Buscar<input id="f-busca" type="search" placeholder="Paciente, médico, especialidade" value="${esc(ST.busca)}" style="width:16em"></label>
     <span class="note" id="estado" style="margin:0 0 0 auto"></span>
     ${ADMIN ? `<button type="button" class="btn yellow" id="btn-up">Subir listagem</button>` : ''}</div>
-    ${ADMIN ? upload() : ''}`;
+    ${ADMIN ? upload() : ''}${podeEditar() ? '' : `<p class="aviso-ro">Você está vendo <b>${ehHoje + br(d)}</b> só para consulta. O status de venda só pode ser preenchido no dia de hoje.</p>`}`;
   if (!DIA.carregado || DIA.chave !== u + '|' + d + '|' + ADMIN) { if (DIA.chave !== u + '|' + d + '|' + ADMIN) carregarDia(); return topo + aguarde; }
   const q = fold(ST.busca.trim());
   const L = DIA.linhas.filter(l => !q || q.split(/\s+/).every(t => fold([l.pac, l.med, l.esp, l.cod].join(' ')).includes(t)));
@@ -205,7 +213,7 @@ function dia() {
     <th class="ctrl">Quem abordou?</th><th class="ctrl">Status de venda</th><th class="ctrl">Realização futura</th><th class="ctrl">Observação</th><th>Bloco</th></tr></thead>
   <tbody>${faixa('Pendentes', pend.length, 'f-pend')}${pend.length ? pend.map(linhaDia).join('') : `<tr><td colspan="10" class="vazio">${DIA.linhas.length ? (q ? 'Nenhum pendente com essa busca.' : 'Nenhum paciente pendente. Bom trabalho!') : 'Ainda não há pacientes deste dia para esta unidade.'}</td></tr>`}
   ${faixa('Já abordados', feitos.length, 'f-feito')}${feitos.map(linhaDia).join('')}</tbody></table></div>
-  <p class="note">Tudo é salvo na hora. Preencha <b>Quem abordou?</b> e <b>Status de venda</b>: 1 minuto depois o paciente desce para Já abordados. Se apagar um dos dois, ele volta para Pendentes.${ADMIN ? '' : ' Só os pacientes de hoje aparecem aqui.'}</p></section>`;
+  <p class="note">Tudo é salvo na hora. Preencha <b>Quem abordou?</b> e <b>Status de venda</b>: 1 minuto depois o paciente desce para Já abordados. Se apagar um dos dois, ele volta para Pendentes.${ADMIN ? '' : ' Use ‹ › para ver outros dias; só o dia de hoje pode ser preenchido.'}</p></section>`;
 }
 async function salvar(l) {
   if (completo(l)) { if (l.concl == null) l.concl = Date.now(); } else l.concl = null;
@@ -554,6 +562,8 @@ app.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.uni) { ST.unidade = b.dataset.uni; try { localStorage.setItem('leads-unidade', ST.unidade); } catch (x) {} DIA.chave = null; render(); return; }
   if (b.id === 'btn-trocar') { ST.unidade = null; try { localStorage.removeItem('leads-unidade'); } catch (x) {} render(); return; }
+  if (b.id === 'd-ant' || b.id === 'd-prox') { ST.dataDia = somaDias(ST.dataDia, b.id === 'd-ant' ? -1 : 1); DIA.chave = null; render(); return; }
+  if (b.id === 'd-hoje') { ST.dataDia = hojeSP(); DIA.chave = null; render(); return; }
   if (b.id === 'btn-up') { UP.aberto = true; render(); if (!UP.dados) $('up-file').click(); return; }
   if (b.id === 'up-file-b') { $('up-file').value = ''; $('up-file').click(); return; }
   if (b.id === 'up-cancel') { if (UP.res) DIA.chave = null; UP = {aberto: false}; render(); return; }
@@ -568,7 +578,7 @@ const sep = x => { const i = x.indexOf('|'); return [x.slice(0, i), x.slice(i + 
 app.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'up-file') { if (el.files[0]) lerArquivo(el.files[0]); return; }
-  if (el.dataset.id) { const l = DIA.linhas.find(x => x.id === +el.dataset.id); if (!l) return; l[el.dataset.f] = el.value; salvar(l); if (el.tagName === 'SELECT') render(); return; }
+  if (el.dataset.id) { if (!podeEditar()) return; const l = DIA.linhas.find(x => x.id === +el.dataset.id); if (!l) return; l[el.dataset.f] = el.value; salvar(l); if (el.tagName === 'SELECT') render(); return; }
   if (el.id === 'f-unid-dia') { ST.unidade = el.value; try { localStorage.setItem('leads-unidade', el.value); } catch (x) {} DIA.chave = null; render(); return; }
   if (el.id === 'f-data') { if (el.value) { ST.dataDia = el.value; DIA.chave = null; render(); } return; }
   if (el.id === 'f-unid') { ST.unid = el.value; render(); return; }
@@ -600,7 +610,7 @@ setInterval(() => {
 setInterval(() => { if (!document.hidden && vista() === 'dia' && ST.unidade && !UP.enviando) carregarDia(true); }, 30000);
 // virou o dia com a página aberta: recarrega a lista
 let HOJE_INI = hojeSP();
-setInterval(() => { if (hojeSP() !== HOJE_INI) { HOJE_INI = hojeSP(); if (!ADMIN) { DIA.chave = null; render(); } } }, 60000);
+setInterval(() => { if (hojeSP() !== HOJE_INI) { if (ST.dataDia === HOJE_INI) { ST.dataDia = hojeSP(); DIA.chave = null; } HOJE_INI = hojeSP(); render(); } }, 60000);   // virou o dia: quem estava em hoje passa para o novo hoje
 
 /* ---------- início ---------- */
 let ADMIN_ANTES = null;
